@@ -1,0 +1,147 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'">
+<style>
+  :root {
+    --bg: #202124;
+    --tab: #35363a;
+    --active: #4b4d52;
+    --text: #e8eaed;
+    --muted: #9aa0a6;
+    --accent: #fb542b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 88px; background: var(--bg); color: var(--text);
+    font: 13px system-ui, -apple-system, sans-serif; overflow: hidden; user-select: none;
+  }
+  .tabs {
+    display: flex; gap: 4px; padding: 6px 8px 0; height: 40px;
+    align-items: flex-end; overflow-x: auto;
+  }
+  .tab {
+    display: flex; align-items: center; gap: 8px; height: 34px; min-width: 120px;
+    max-width: 220px; flex: 0 1 200px; padding: 0 8px 0 12px;
+    background: var(--tab); border-radius: 8px 8px 0 0; cursor: pointer;
+  }
+  .tab.active { background: var(--active); }
+  .tab .title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab.private .title::before { content: "🕶 "; }
+  .x {
+    width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent;
+    color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; flex: none;
+  }
+  .x:hover { background: #ffffff22; color: var(--text); }
+  .bar {
+    display: flex; align-items: center; gap: 6px; height: 48px; padding: 8px;
+    background: var(--active);
+  }
+  .nav {
+    width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent;
+    color: var(--text); cursor: pointer; font-size: 16px; flex: none;
+  }
+  .nav:hover:not(:disabled) { background: #ffffff1a; }
+  .nav:disabled { opacity: .35; cursor: default; }
+  #url {
+    flex: 1; height: 32px; padding: 0 14px; border-radius: 16px; outline: none;
+    border: 1px solid transparent; background: var(--bg); color: var(--text);
+    font-size: 13px; user-select: text;
+  }
+  #url:focus { border-color: var(--accent); }
+  .shields {
+    height: 32px; padding: 0 12px; border: 0; border-radius: 16px; cursor: pointer;
+    background: var(--accent); color: #fff; font-weight: 600; flex: none;
+  }
+  .shields.off { background: #5f6368; }
+</style>
+</head>
+<body>
+  <div class="tabs" id="tabs"></div>
+
+  <div class="bar">
+    <button class="nav" id="back" title="Back">←</button>
+    <button class="nav" id="forward" title="Forward">→</button>
+    <button class="nav" id="reload" title="Reload">⟳</button>
+    <button class="nav" id="home" title="Home">⌂</button>
+    <input id="url" placeholder="Search or enter address" spellcheck="false" autocomplete="off">
+    <button class="shields" id="shields" title="Shields: blocks ads and trackers">
+      🛡 <span id="blocked">0</span>
+    </button>
+    <button class="nav" id="newPrivate" title="New private tab">🕶</button>
+  </div>
+
+<script>
+  const api = window.browserAPI;
+  const $ = id => document.getElementById(id);
+  const urlInput = $('url');
+
+  // Address bar
+  urlInput.addEventListener('focus', () => urlInput.select());
+  urlInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      api.send('nav:go', urlInput.value);
+      urlInput.blur();
+    } else if (e.key === 'Escape') {
+      urlInput.blur();
+    }
+  });
+  api.on('focus-address', () => { urlInput.focus(); urlInput.select(); });
+
+  // Toolbar buttons
+  $('back').onclick = () => api.send('nav:back');
+  $('forward').onclick = () => api.send('nav:forward');
+  $('reload').onclick = () => api.send('nav:reload');
+  $('home').onclick = () => api.send('nav:home');
+  $('shields').onclick = () => api.send('shields:toggle');
+  $('newPrivate').onclick = () => api.send('tab:private');
+
+  // Render state pushed from main process
+  api.on('state', s => {
+    // Tab strip (built with DOM APIs so page titles are never treated as HTML)
+    const strip = $('tabs');
+    strip.innerHTML = '';
+
+    s.tabs.forEach(t => {
+      const el = document.createElement('div');
+      el.className = 'tab'
+        + (t.id === s.activeTabId ? ' active' : '')
+        + (t.isPrivate ? ' private' : '');
+      el.title = t.url;
+
+      const title = document.createElement('span');
+      title.className = 'title';
+      title.textContent = t.title || 'New Tab';
+
+      const close = document.createElement('button');
+      close.className = 'x';
+      close.textContent = '×';
+      close.onclick = e => { e.stopPropagation(); api.send('tab:close', t.id); };
+
+      el.onclick = () => api.send('tab:switch', t.id);
+      el.append(title, close);
+      strip.append(el);
+    });
+
+    const plus = document.createElement('button');
+    plus.className = 'x';
+    plus.style.fontSize = '18px';
+    plus.title = 'New tab';
+    plus.textContent = '+';
+    plus.onclick = () => api.send('tab:new');
+    strip.append(plus);
+
+    // Address bar (don't overwrite while the user is typing)
+    if (document.activeElement !== urlInput) urlInput.value = s.url || '';
+
+    $('back').disabled = !s.canGoBack;
+    $('forward').disabled = !s.canGoForward;
+
+    $('blocked').textContent = s.totalBlocked;
+    $('shields').classList.toggle('off', !s.shieldsEnabled);
+    $('shields').title = s.shieldsEnabled ? 'Shields on' : 'Shields off';
+  });
+</script>
+</body>
+</html>
